@@ -284,6 +284,13 @@ export function McpDoc({ path }: Page) {
           [<code>submit_fix</code>, 'Submits a change to one Deployment’s containers, with an optional claim: the metric it should move, the direction and the minimum effect. Returns a submission ID. Nothing is changed until a person approves.'],
           [<code>get_verdict</code>, 'Returns the verdict, the measured effect and its 95% interval, the guardrail checks, and whether the deployment was changed.'],
           [<code>scorecard</code>, 'Returns each agent’s proven, not proven and made-worse counts.'],
+          [<code>history</code>, 'What was already tried on a workload and how it went: each fix’s changes, verdict, who and when. On the Team plan, the whole team’s. submit_fix also reports fixes like this one that were refuted (already_tried) and fixes running now on the workload (running).'],
+          [<code>sandbox_up</code>, <><code>sandbox_status</code>, <code>sandbox_submit</code>, <code>sandbox_down</code>: a walled virtual cluster with a copy of one Deployment, where the agent may try anything, then submit what worked.</>],
+          [<code>rooms</code>, 'Team plan. The open incident rooms, or one room: its hypotheses, open questions and whole story.'],
+          [<code>room_open</code>, 'Team plan. Opens an incident room.'],
+          [<code>room_post</code>, 'Team plan. Adds a note, a finding, a hypothesis or its status, a fix it submitted, or hands the room back to a person.'],
+          [<code>ask_team</code>, 'Team plan. Asks the people in the room (or the team) a question; the answer arrives in my_work.'],
+          [<code>my_work</code>, 'Team plan. Rooms handed to this agent, answers to its questions, and notices.'],
         ]} />
         <p>
           There is no tool to approve a test or apply a fix. The approval commands need a person at a terminal, and the
@@ -525,6 +532,9 @@ export function CliDoc({ path }: Page) {
           [<code>sniffdog team sent</code>, 'Everything this machine sent to the team service, with locked and readable values counted.'],
           [<code>sniffdog team passkey add</code>, 'Adds a passkey (fingerprint, face or screen lock); admins need one to approve staff access.'],
           [<code>sniffdog team access</code>, 'Staff access requests: approve (with your passkey) or deny. log lists every way into your team.'],
+          [<code>sniffdog room</code>, 'What is waiting for you (hand-offs, questions, answers, handovers), then the open incident rooms. open, show, note, hyp, handoff @person-or-agent, ask, answer and close work on one room.'],
+          [<code>sniffdog team policy</code>, 'The team’s guard rules per namespace (set "prod-*" block). Every member’s guard follows a rule when it is stricter than their own setting.'],
+          [<code>sniffdog brief --handover --to @sam</code>, 'Writes the shift handover, adds the team’s open rooms, questions and running fixes, and delivers it to @sam.'],
           [<code>sniffdog share &lt;id&gt; @name</code>, 'Sends a fix and its receipt to a teammate’s inbox.'],
           [<code>sniffdog inbox</code>, 'Shows shared fixes, mentions, assignments and verdicts on watched services.'],
           [<code>sniffdog comment</code>, 'Comments on a fix. @mentions notify teammates.'],

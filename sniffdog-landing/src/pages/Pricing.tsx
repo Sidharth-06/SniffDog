@@ -18,6 +18,8 @@ const TEAM = [
   'Each person’s planner learns from the whole team’s verdicts',
   'Change values encrypted with a key only your team holds',
   'Proof, not promises: see every request sent; staff read only with your passkey approval, logged',
+  'Incident rooms, hand-offs and questions between people and AI agents',
+  'Team guard policy and shared fix history for your agents',
   'Agent scorecard across the team; agent keys free',
   'Email support at hello@sniffdog.dev',
 ];
