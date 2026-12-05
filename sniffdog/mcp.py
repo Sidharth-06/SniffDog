@@ -1,9 +1,9 @@
 """`sniffdog mcp`: Sniffdog as an MCP server for other agents (stdio), in-process.
 
 Locally it needs no server: `claude mcp add sniffdog -- sniffdog mcp --agent bits` and Claude Code can
-submit fixes to be proven on a copy of the workload. Against a team server it authenticates with the
-agent's own key (SNIFFDOG_SERVER_URL + SNIFFDOG_AGENT_KEY). Agents can submit and read verdicts; they
-can never approve or promote, which stays with people.
+submit fixes to be proven on a copy of the workload. On the Team plan (with Sniffdog Team installed) it
+authenticates with the agent's own key (SNIFFDOG_SERVER_URL + SNIFFDOG_AGENT_KEY), and the agent's records reach
+the team. Agents can submit and read verdicts; they can never approve or promote, which stays with people.
 """
 
 from __future__ import annotations
@@ -25,7 +25,21 @@ sandbox_submit.
 """
 
 
-def build_server(backend, *, agent: str | None = None):
+def team_notice(team: tuple[str, str] | None) -> str | None:
+    """What the agent must hear when its team settings cannot work here (Sniffdog Team is not installed, or not
+    for this version): its fixes are still tested, on this machine, but nothing reaches the team."""
+    if team is None:
+        return None
+    from . import addons
+
+    if addons.team() is not None:
+        return None
+    return ("Team settings are set, but Sniffdog Team is not installed on this machine (or not for this Sniffdog "
+            "version): fixes are still tested here, but they and their verdicts do not reach the team. Tell the "
+            "user to run `sniffdog team install`, then restart this agent.")
+
+
+def build_server(backend, *, agent: str | None = None, notice: str | None = None):
     from mcp.server.mcpserver import MCPServer
     from mcp.server.mcpserver.exceptions import ToolError
     from mcp.types import ToolAnnotations
@@ -34,7 +48,12 @@ def build_server(backend, *, agent: str | None = None):
 
     read = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False)
     write = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False)
-    mcp = MCPServer("sniffdog", title="Sniffdog referee", instructions=INSTRUCTIONS, version=__version__)
+    mcp = MCPServer("sniffdog", title="Sniffdog referee", version=__version__,
+                    instructions=INSTRUCTIONS + (f"\nIMPORTANT: {notice}\n" if notice else ""))
+
+    def told(result):
+        """Repeat the notice in every submission result: agents act on results more than on instructions."""
+        return {**result, "notice": notice} if notice and isinstance(result, dict) else result
 
     async def call(fn, *args):
         try:
@@ -57,7 +76,7 @@ def build_server(backend, *, agent: str | None = None):
                    "callback_url": callback_url}
         if agent and getattr(backend, "mode", "") == "local":
             await call(backend.ensure_agent, agent)  # on this machine, starting the server for an agent connects it
-        return await call(backend.referee_submit, {k: v for k, v in payload.items() if v is not None}, agent)
+        return told(await call(backend.referee_submit, {k: v for k, v in payload.items() if v is not None}, agent))
 
     @mcp.tool(annotations=read)
     async def get_verdict(submission_id: str) -> dict:
@@ -68,7 +87,7 @@ def build_server(backend, *, agent: str | None = None):
     @mcp.tool(annotations=read)
     async def scorecard() -> dict:
         """How each agent's fixes have done when tested against an unchanged copy."""
-        return await call(backend.referee_scorecard)
+        return told(await call(backend.referee_scorecard))
 
     # ── the sandbox: a walled virtual cluster where the agent may try anything ──
 
@@ -139,7 +158,7 @@ def build_server(backend, *, agent: str | None = None):
         S.save(rec)
         C._journal(rec, "sandbox.submit", f"sent to the referee as {result.get('submission_id')}: "
                    + "; ".join(info["words"]), submission=result.get("submission_id"))
-        return result
+        return told(result)
 
     @mcp.tool(annotations=write)
     async def sandbox_down(sandbox_id: str) -> dict:
@@ -194,4 +213,4 @@ def serve(agent: str | None) -> None:
         os.environ.setdefault("SNIFFDOG_SERVER_URL", team[0])
         os.environ.setdefault("SNIFFDOG_TOKEN", team[1])
     backend = LazyBackend((lambda: addons.backend({"server": team[0], "token": team[1]})) if team else get_backend)
-    build_server(backend, agent=agent).run(transport="stdio")
+    build_server(backend, agent=agent, notice=team_notice(team)).run(transport="stdio")

@@ -2,7 +2,7 @@
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "sniffdog",
   "displayName": "Sniffdog",
-  "version": "0.2.1",
+  "version": "0.2.3",
   "description": "Fixes that prove they work. Claude's Kubernetes fixes are tested on a copy of the workload against an unchanged copy before they reach production, and untested changes to a live cluster are stopped.",
   "author": {
     "name": "Sniffdog",
@@ -41,14 +41,14 @@
     },
     "server_url": {
       "type": "string",
-      "title": "Team server URL",
-      "description": "Leave blank to run on this machine against your current kubeconfig. Set it to use your team's Sniffdog server.",
+      "title": "Team address (Team plan)",
+      "description": "Leave blank to work on this machine only. On the Team plan: your team's address (https://team.sniffdog.dev/t/...), so Claude's fixes and verdicts reach your team. Needs Sniffdog Team on this machine: run `sniffdog team install`.",
       "default": ""
     },
     "agent_key": {
       "type": "string",
-      "title": "Team agent key",
-      "description": "Only with a team server: the key from `sniffdog referee connect claude`. It can submit fixes and read verdicts, never approve them.",
+      "title": "Team agent key (Team plan)",
+      "description": "Only on the Team plan: the key from `sniffdog referee connect claude` (agent keys are free). It can submit fixes and read verdicts, never approve them.",
       "sensitive": true,
       "default": ""
     }

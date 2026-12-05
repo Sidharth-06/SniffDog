@@ -28,4 +28,5 @@ current kubeconfig context, and finds its Prometheus by itself.
 End with one line per check: what passed, and the one thing to fix if anything failed. Then mention the
 plugin's options, which they can change with `/plugin`, then sniffdog, then configure:
 - **Cluster guard**: auto (default), block, ask or off
-- **Team server URL** and **agent key**: only when the team runs a shared Sniffdog server
+- **Team address** and **agent key**: only on the Team plan (https://sniffdog.dev/pricing), and only with Sniffdog
+  Team installed on this machine (`sniffdog team install`); `sniffdog doctor` says whether it is

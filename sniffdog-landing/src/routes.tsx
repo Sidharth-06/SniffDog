@@ -50,9 +50,9 @@ export const ROUTES: Route[] = [
   },
   {
     updated: '2026-12-05',
-    path: '/docs/mcp', kind: 'doc', crumb: 'Cursor, VS Code, Windsurf',
-    title: 'Kubernetes MCP server for Cursor, VS Code and Windsurf',
-    description: 'Add Sniffdog as an MCP server in Cursor, VS Code or Windsurf to submit Kubernetes fixes for verification and read the results.',
+    path: '/docs/mcp', kind: 'doc', crumb: 'Cursor, VS Code, Codex and more',
+    title: 'Kubernetes MCP server for Cursor, VS Code, Codex, Gemini CLI and more',
+    description: 'Add Sniffdog as an MCP server in Cursor, VS Code, Windsurf, OpenAI Codex, Gemini CLI, Cline or Zed to submit Kubernetes fixes for verification and read the results.',
     render: (p) => <McpDoc path={p} />,
   },
   {

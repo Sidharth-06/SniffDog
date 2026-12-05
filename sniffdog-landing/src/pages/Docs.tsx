@@ -44,7 +44,7 @@ export function DocsHome({ path }: Page) {
       <Next links={[
         ['/docs/install', 'Install and first run', 'Install the CLI on macOS, Linux or Windows and run your first investigation.'],
         ['/docs/claude-code', 'Claude Code plugin', 'Send Claude’s fixes for verification and guard live clusters.'],
-        ['/docs/mcp', 'Cursor, VS Code, Windsurf', 'Add Sniffdog as an MCP server in any MCP client.'],
+        ['/docs/mcp', 'Cursor, VS Code, Codex and more', 'Add Sniffdog as an MCP server in any MCP client.'],
         ['/docs/verification', 'How verification works', 'Control copies, the statistical test, and when Sniffdog falls back.'],
         ['/docs/memory', 'Memory', 'Fix history and the notes the agent keeps between sessions.'],
         ['/docs/cli', 'CLI reference', 'Every command and the environment variables Sniffdog reads.'],
@@ -214,7 +214,7 @@ export function ClaudeCodeDoc({ path }: Page) {
         </p>
       </Section>
       <Next links={[
-        ['/docs/mcp', 'Other MCP clients', 'Cursor, VS Code and Windsurf.'],
+        ['/docs/mcp', 'Other MCP clients', 'Cursor, VS Code, Windsurf, Codex, Gemini CLI, Cline and Zed.'],
         ['/docs/verification', 'How verification works', 'What a verdict means.'],
       ]} />
     </DocsLayout>
@@ -238,19 +238,31 @@ const WINDSURF = `{
     "sniffdog": { "command": "sniffdog", "args": ["mcp", "--agent", "windsurf"] }
   }
 }`;
+const CODEX = 'codex mcp add sniffdog -- sniffdog mcp --agent codex';
+const GEMINI = 'gemini mcp add sniffdog sniffdog mcp --agent gemini';
+const CLINE = `{
+  "mcpServers": {
+    "sniffdog": { "command": "sniffdog", "args": ["mcp", "--agent", "cline"] }
+  }
+}`;
+const ZED = `{
+  "context_servers": {
+    "sniffdog": { "command": "sniffdog", "args": ["mcp", "--agent", "zed"], "env": {} }
+  }
+}`;
 const TEAM = `{
   "mcpServers": {
     "sniffdog": {
       "command": "sniffdog",
-      "args": ["mcp"],
-      "env": { "SNIFFDOG_SERVER_URL": "https://sniffdog.example.com", "SNIFFDOG_AGENT_KEY": "<agent key>" }
+      "args": ["mcp", "--agent", "cursor"],
+      "env": { "SNIFFDOG_SERVER_URL": "https://team.sniffdog.dev/t/<your team>", "SNIFFDOG_AGENT_KEY": "<agent key>" }
     }
   }
 }`;
 
 export function McpDoc({ path }: Page) {
   return (
-    <DocsLayout path={path} title="Kubernetes MCP server for Cursor, VS Code and Windsurf"
+    <DocsLayout path={path} title="Kubernetes MCP server for Cursor, VS Code, Codex, Gemini CLI and more"
       lead="Sniffdog includes an MCP server, so any MCP client can submit fixes for verification and read the results.">
       <Section id="setup" title="Add the server">
         <p>
@@ -261,6 +273,10 @@ export function McpDoc({ path }: Page) {
         <Code label="Cursor: ~/.cursor/mcp.json" code={CURSOR} />
         <Code label="VS Code: .vscode/mcp.json" code={VSCODE} />
         <Code label="Windsurf: ~/.codeium/windsurf/mcp_config.json" code={WINDSURF} />
+        <Code label="OpenAI Codex CLI (writes ~/.codex/config.toml)" code={CODEX} />
+        <Code label="Gemini CLI (writes ~/.gemini/settings.json)" code={GEMINI} />
+        <Code label="Cline: MCP Servers, Configure, Configure MCP Servers (cline_mcp_settings.json)" code={CLINE} />
+        <Code label="Zed: settings file (or Settings, AI, MCP Servers, Add Local Server)" code={ZED} />
         <p>Any other MCP client that supports stdio servers works with the same command and arguments.</p>
       </Section>
       <Section id="tools" title="Tools">
@@ -278,8 +294,10 @@ export function McpDoc({ path }: Page) {
         <p>
           On the <a href="/pricing">Team plan</a>, an agent’s fixes still run on the machine the agent runs on, with that
           machine’s cluster access; its records and verdicts are shared with the team and counted on the team scorecard.
-          Create its key with <code>sniffdog referee connect &lt;name&gt;</code> on a CLI that is logged in to the team,
-          and pass the address and key to the MCP server:
+          The machine the agent runs on needs Sniffdog Team (<code>sniffdog team install</code>). Create the agent’s key
+          with <code>sniffdog referee connect &lt;name&gt;</code> on a CLI that is logged in to the team (agent keys are
+          free), and pass your team’s address and the key to the MCP server. If Sniffdog Team is missing, the server
+          tells the agent, and its fixes are still tested on that machine:
         </p>
         <Code label="MCP configuration" code={TEAM} />
       </Section>

@@ -78,8 +78,8 @@ Change them with `/plugin`, then sniffdog, then configure.
 |---|---|---|
 | Cluster guard | `auto` | `auto`: testable fixes go to the referee, other changes ask you. `block`: stop every change. `ask`: always ask. `off`: no guard. |
 | Agent name | `claude` | The name Claude's fixes are recorded under on the scorecard. |
-| Team server URL | blank | Blank runs on this machine. Set it to use your team's Sniffdog server (early access). |
-| Team agent key | blank | With a team server: the key from `sniffdog referee connect claude`. Stored in your OS keychain. |
+| Team address (Team plan) | blank | Blank works on this machine only. On the [Team plan](https://sniffdog.dev/pricing): your team's address (`https://team.sniffdog.dev/t/...`), with Sniffdog Team installed (`sniffdog team install`). |
+| Team agent key (Team plan) | blank | The key from `sniffdog referee connect claude` (agent keys are free). It can submit fixes and read verdicts, never approve them. Stored in your OS keychain. |
 
 ## What it can test
 

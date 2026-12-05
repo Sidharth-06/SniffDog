@@ -127,3 +127,24 @@ def test_connecting_an_agent_prints_setup_for_claude_code_and_for_any_other_mcp_
     assert "claude mcp add sniffdog -- sniffdog mcp --agent bits" in r.output
     config = next(line.strip() for line in r.output.splitlines() if line.strip().startswith('{"mcpServers"'))
     assert json.loads(config) == {"mcpServers": {"sniffdog": {"command": "sniffdog", "args": ["mcp", "--agent", "bits"]}}}
+
+
+def test_team_settings_without_the_addon_are_said_to_the_agent(workspace, monkeypatch):
+    """The plugin has a team address and agent key, but Sniffdog Team is not installed: the agent is told, in
+    the server's instructions and in what it submits, so it can tell the person instead of failing silently."""
+    import asyncio
+
+    from sniffdog import addons
+    from sniffdog.mcp import LazyBackend, build_server, team_notice
+
+    monkeypatch.setattr(addons, "team", lambda: None)
+    notice = team_notice(("https://team.sniffdog.dev/t/t_abcdefghij", "sdg_agentkey"))
+    assert notice and "sniffdog team install" in notice
+    assert team_notice(None) is None
+    server = build_server(LazyBackend(b.get_backend), agent="claude", notice=notice)
+    assert "sniffdog team install" in server.instructions
+    result = asyncio.run(server.call_tool("submit_fix", {
+        "workload": {"namespace": "shop", "deployment": "checkout"},
+        "change": [{"container": "app", "env": {"POOL": "20"}}],
+        "claim": {"metric": "error_rate", "direction": "down"}}))
+    assert "sniffdog team install" in json.dumps(result, default=str)
