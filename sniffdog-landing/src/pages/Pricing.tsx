@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { CHECKOUT_FROM, PADDLE, PRICING_FAQ, TEAM_PRICE } from '../content';
 
 const INCLUDED = [
@@ -35,12 +35,10 @@ const opensAt = Date.parse(`${CHECKOUT_FROM}T00:00:00Z`);
 
 /** Whether to show the checkout: decided in the browser after the page loads, so the prerendered page (built before
  * the opening day) and the live one agree, and the checkout appears on the opening day without a new deploy. */
+const noSubscription = () => () => {};
+
 function useCheckoutOpen(): boolean {
-  const [open, setOpen] = useState(false);
-  useEffect(() => {
-    if (paddleReady && Date.now() >= opensAt) setOpen(true);
-  }, []);
-  return open;
+  return useSyncExternalStore(noSubscription, () => paddleReady && Date.now() >= opensAt, () => false);
 }
 
 type PaddleJs = { Environment: { set(env: string): void }; Initialize(o: { token: string }): void;
