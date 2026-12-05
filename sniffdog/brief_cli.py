@@ -964,6 +964,8 @@ def brief(
     postmortem: Optional[str] = typer.Option(None, "--postmortem", metavar="NAMESPACE/WORKLOAD",
                                              help="draft a blameless postmortem for one workload (Markdown)"),
     out: Optional[Path] = typer.Option(None, "--out", help="with --handover or --postmortem: write it to this file"),
+    to: Optional[str] = typer.Option(None, "--to", help="with --handover: deliver it to this teammate (@sam), with "
+                                                        "the team's open rooms, questions and running fixes (Team plan)"),
 ):
     """What happened, and why: what died, what is on an undo timer, and what was changed. Read-only.
 
@@ -1033,6 +1035,13 @@ def brief(
 
         md = reports.handover(b, story, timers, clients.context, now) if handover else \
             reports.postmortem(postmortem, b, story, clients.context, now)
+        if handover and to:
+            from . import addons
+
+            team = addons.team()
+            if team is None:
+                kit.say_error(addons.NO_TEAM)
+            md = (md or "") + team.team_section()
         if md is None:
             kit.say_error(f"nothing was recorded about {escape(postmortem)} in the {escape(b['window']['words'].lower())}. "
                           "Widen the window with --since, or check the name (namespace/workload).")
@@ -1040,6 +1049,13 @@ def brief(
             typer.echo(json.dumps({"markdown": md}, indent=2))
         else:
             reports.show(md, out)
+        if handover and to:
+            try:
+                sent = addons.team().post_handover(md, to)
+                console.print(f"  [ok]✓[/] handed over to @{escape(sent['to'])} [muted](they see it with "
+                              f"`sniffdog room`)[/]")
+            except Exception as e:  # noqa: BLE001 - the handover is shown either way
+                console.print(f"  [bad]✗[/] not delivered: {escape(str(e))}")
         if slack:
             if _slack_app(slack):
                 from . import slack as S

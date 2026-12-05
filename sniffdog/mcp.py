@@ -20,6 +20,8 @@ tests it on a copy of the workload against an unchanged copy under the same traf
 verdict with the measured effect. A person approves the test and any promotion to production.
 Never tell the user a fix worked until get_verdict says "proven". Before proposing a fix, call history to see
 what was already tried on the workload; if submit_fix reports already_tried or running, tell the user.
+On a team (Sniffdog Team): call my_work at the start of a session for rooms handed to you and answers to your
+questions; record findings and hypotheses in the incident room; ask_team instead of guessing a team decision.
 To experiment first, open a sandbox (sandbox_up): a walled virtual cluster holding a copy of the workload,
 where any kubectl command is allowed when it names the sandbox's kubeconfig. Submit what works with
 sandbox_submit.
@@ -145,6 +147,57 @@ def build_server(backend, *, agent: str | None = None, notice: str | None = None
     async def scorecard() -> dict:
         """How each agent's fixes have done when tested against an unchanged copy."""
         return told(await call(backend.referee_scorecard))
+
+    # ── working with the team: incident rooms, questions, hand-offs (Sniffdog Team) ──
+
+    def team_call(name: str, *args, **kwargs):
+        fn = getattr(backend, name, None)
+        if fn is None:
+            from . import addons
+
+            raise ToolError("this needs the Team plan, with Sniffdog Team installed: " + addons.NO_TEAM)
+
+        async def run():
+            return await call(lambda: fn(*args, **kwargs))
+
+        return run()
+
+    @mcp.tool(annotations=read)
+    async def rooms(room_id: str | None = None) -> dict | list:
+        """The team's open incident rooms; with room_id, one room: its hypotheses (open, testing, ruled out,
+        proven), open questions and whole story. Read the room before working on an incident someone handed you."""
+        return told(await (team_call("room", room_id) if room_id else team_call("rooms", "open")))
+
+    @mcp.tool(annotations=write)
+    async def room_open(title: str, namespace: str, deployment: str = "") -> dict:
+        """Open an incident room for the team: a shared record of notes, findings, hypotheses and fixes."""
+        return told(await team_call("room_open", title, namespace, deployment))
+
+    @mcp.tool(annotations=write)
+    async def room_post(room_id: str, kind: str, text: str = "", hypothesis_id: str | None = None,
+                        status: str | None = None, evidence: str = "") -> dict:
+        """Add to a room. kind: "note" or "finding" (with text); "hypothesis" (new: text; update: hypothesis_id and
+        status "testing" | "ruled_out" | "proven", evidence = the fix id that showed it); "fix" (text = the fix id
+        you submitted, so the room links its verdict); "handback" (text = the @person to hand the room back to)."""
+        if kind == "hypothesis":
+            return await team_call("room_hypothesis", room_id, text or None, hypothesis_id, status, evidence)
+        if kind == "handback":
+            return await team_call("room_handoff", room_id, text, "handed back by the agent")
+        if kind not in ("note", "finding", "fix"):
+            raise ToolError('kind is "note", "finding", "hypothesis", "fix" or "handback"')
+        return await team_call("room_post", room_id, kind, text, text if kind == "fix" else "")
+
+    @mcp.tool(annotations=write)
+    async def ask_team(question: str, room_id: str | None = None) -> dict:
+        """Ask the team a question you can't settle yourself (is a setting intentional, may a workload restart now).
+        The people in the room (or the whole team) are notified; read the answer later with my_work. Go on with
+        other work meanwhile; don't guess the answer."""
+        return await team_call("ask_team", question, room_id)
+
+    @mcp.tool(annotations=read)
+    async def my_work() -> dict:
+        """What is waiting for this agent: rooms handed to it, answers to its questions, and notices."""
+        return told(await team_call("my_work"))
 
     # ── the sandbox: a walled virtual cluster where the agent may try anything ──
 
