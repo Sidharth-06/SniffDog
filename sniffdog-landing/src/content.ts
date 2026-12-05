@@ -9,9 +9,14 @@ export const SOURCE_REPO = 'https://github.com/Sidharth-06/SniffDog';
 export const TEAM_PRICE = { monthly: 199, yearly: 1990, people: 10, extraPerson: 15, trialDays: 14 };
 // The day subscriptions open: the site's deploy date plus 30 days. Set it before deploying a price change.
 export const CHECKOUT_FROM = '2027-01-04';
-// Paddle (the seller of record). The client token is public by design. Until the price ids are filled in, the
-// pricing page offers a free trial instead of a checkout; fill them in on or after CHECKOUT_FROM.
-export const PADDLE = { clientToken: '', monthlyPriceId: '', yearlyPriceId: '', environment: 'production' as 'production' | 'sandbox' };
+// Paddle (the seller of record), live account. The client token is public by design. The pricing page shows the
+// checkout only from CHECKOUT_FROM (checked in the visitor's browser); before that it offers a free trial.
+export const PADDLE = {
+  clientToken: 'live_0b922b9964c61c3b6b8034332e9',
+  monthlyPriceId: 'pri_01m935zmeev06dp7a8g880mcfk',
+  yearlyPriceId: 'pri_01m935zmsf07b56exrxnh9bnjw',
+  environment: 'production' as 'production' | 'sandbox',
+};
 
 export const INSTALL_UNIX = 'curl -fsSL https://sniffdog.dev/install.sh | sh';
 export const INSTALL_WINDOWS = 'irm https://sniffdog.dev/install.ps1 | iex';

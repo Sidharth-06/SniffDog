@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { CHECKOUT_FROM, PADDLE, PRICING_FAQ, TEAM_PRICE } from '../content';
 
 const INCLUDED = [
@@ -30,7 +30,18 @@ const COMMITMENTS = [
 
 const opens = new Date(`${CHECKOUT_FROM}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 const TRIAL = 'mailto:hello@sniffdog.dev?subject=Sniffdog%20Team%20trial&body=Team%20name%3A%20%0AYour%20email%3A%20';
-const checkoutReady = Boolean(PADDLE.clientToken && PADDLE.monthlyPriceId && PADDLE.yearlyPriceId);
+const paddleReady = Boolean(PADDLE.clientToken && PADDLE.monthlyPriceId && PADDLE.yearlyPriceId);
+const opensAt = Date.parse(`${CHECKOUT_FROM}T00:00:00Z`);
+
+/** Whether to show the checkout: decided in the browser after the page loads, so the prerendered page (built before
+ * the opening day) and the live one agree, and the checkout appears on the opening day without a new deploy. */
+function useCheckoutOpen(): boolean {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (paddleReady && Date.now() >= opensAt) setOpen(true);
+  }, []);
+  return open;
+}
 
 type PaddleJs = { Environment: { set(env: string): void }; Initialize(o: { token: string }): void;
   Checkout: { open(o: { items: Array<{ priceId: string; quantity: number }>; customData?: Record<string, string> }): void } };
@@ -63,6 +74,7 @@ function loadPaddle(): Promise<PaddleJs> {
 function TeamCard() {
   const [yearly, setYearly] = useState(false);
   const [problem, setProblem] = useState('');
+  const checkoutReady = useCheckoutOpen();
   const subscribe = () => {
     setProblem('');
     loadPaddle()
