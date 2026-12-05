@@ -23,7 +23,7 @@ const USES = [
 
 const PROVIDERS: Array<[string, string]> = [
   ['Hosting and infrastructure', 'Hosts our website and services and stores the information described on this page.'],
-  ['Email delivery', 'Delivers the email that confirms your registered address, and Team plan invitations.'],
+  ['Resend', 'Delivers our email: the message that confirms your registered address, Team plan invitations, and staff access requests to your team.'],
   ['OVHcloud', 'Runs the Team plan service at team.sniffdog.dev, in the EU.'],
   ['Cloudflare R2', 'Stores encrypted-at-rest backups of Team plan data, kept for 30 days.'],
   ['Paddle', 'Sells the Team plan as merchant of record: handles payment, invoices and sales tax under its own terms.'],
