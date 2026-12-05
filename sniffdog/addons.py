@@ -115,6 +115,9 @@ def flush() -> None:
     s = sync()
     if s is not None:
         s.flush_outbox()
+        refresh = getattr(s, "refresh_policy", None)  # the guard's copy of the team's policy (throttled)
+        if refresh is not None:
+            refresh()
 
 
 def waiting() -> int:
@@ -171,7 +174,8 @@ def register(app: typer.Typer) -> None:
             raise typer.Exit(1)
 
         for name, text in (("login", "Join a team (needs Sniffdog Team)."),
-                           ("logout", "Leave a team (needs Sniffdog Team).")):
+                           ("logout", "Leave a team (needs Sniffdog Team)."),
+                           ("room", "Incident rooms for people and agents (needs Sniffdog Team).")):
             app.command(name, help=text, rich_help_panel="Team",
                         context_settings={"allow_extra_args": True, "ignore_unknown_options": True})(_stand_in)
     app.add_typer(team_app, name="team", rich_help_panel="Team")
