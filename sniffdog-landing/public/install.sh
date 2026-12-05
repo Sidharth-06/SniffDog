@@ -9,7 +9,7 @@
 # a release. The signature check needs openssl; without it nothing is installed.
 set -eu
 
-REPO="Sidharth-06/sniffdog_plugin"
+REPO="sniffdog-dev/sniffdog_plugin"
 VERSION="${SNIFFDOG_VERSION:-latest}"
 
 # The public key every release's SHA256SUMS is signed with (RSA-3072, SHA-256). It is the only thing
@@ -123,4 +123,4 @@ fi
 say ""
 say "Sniffdog is installed: sniffdog $installed"
 say "Next: run  sniffdog   (the first run asks for a model API key and offers to register your email, which is optional; sniffdog doctor shows what is connected)"
-say "In Claude Code:  /plugin marketplace add Sidharth-06/sniffdog_plugin  then  /plugin install sniffdog@sniffdog"
+say "In Claude Code:  /plugin marketplace add sniffdog-dev/sniffdog_plugin  then  /plugin install sniffdog@sniffdog"

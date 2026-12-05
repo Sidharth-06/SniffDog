@@ -9,7 +9,7 @@
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 
-$Repo = "Sidharth-06/sniffdog_plugin"
+$Repo = "sniffdog-dev/sniffdog_plugin"
 $Version = if ($env:SNIFFDOG_VERSION) { $env:SNIFFDOG_VERSION } else { "latest" }
 
 # The public key every release's SHA256SUMS is signed with (RSA-3072, SHA-256), as the modulus and
@@ -111,7 +111,7 @@ try {
     Write-Host ""
     Write-Host "Sniffdog is installed: sniffdog $installed"
     Write-Host "Next: run  sniffdog   (the first run asks for a model API key and offers to register your email, which is optional; sniffdog doctor shows what is connected)"
-    Write-Host "In Claude Code:  /plugin marketplace add Sidharth-06/sniffdog_plugin  then  /plugin install sniffdog@sniffdog"
+    Write-Host "In Claude Code:  /plugin marketplace add sniffdog-dev/sniffdog_plugin  then  /plugin install sniffdog@sniffdog"
 }
 finally {
     Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue

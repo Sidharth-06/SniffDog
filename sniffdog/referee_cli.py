@@ -38,7 +38,7 @@ def connect(name: str = typer.Argument(..., help="a short name for the agent, e.
         mcp_config = json.dumps({"mcpServers": {"sniffdog": {"command": "sniffdog",
                                                              "args": ["mcp", "--agent", short]}}})
         con.print("\n[bold]Claude Code[/]: install the plugin (it adds a guard that stops untested changes):")
-        con.print("  /plugin marketplace add Sidharth-06/sniffdog_plugin")
+        con.print("  /plugin marketplace add sniffdog-dev/sniffdog_plugin")
         con.print("  /plugin install sniffdog@sniffdog")
         con.print(f"  [muted]or only the tools:[/] claude mcp add sniffdog -- sniffdog mcp --agent {short}")
         con.print("\n[bold]Cursor, VS Code, Windsurf or any MCP client[/] on this machine: add this server to its "
@@ -56,7 +56,7 @@ def connect(name: str = typer.Argument(..., help="a short name for the agent, e.
             "env": {"SNIFFDOG_SERVER_URL": server, "SNIFFDOG_AGENT_KEY": "<key>"}}}})
         con.print("\n[bold]Claude Code[/]: install the plugin, then set the team server URL and this key in its "
                   "options (/plugin, sniffdog, configure):")
-        con.print("  /plugin marketplace add Sidharth-06/sniffdog_plugin")
+        con.print("  /plugin marketplace add sniffdog-dev/sniffdog_plugin")
         con.print("  /plugin install sniffdog@sniffdog")
         con.print(f"  [muted]or only the tools:[/] claude mcp add sniffdog --env SNIFFDOG_SERVER_URL={server} "
                   "--env SNIFFDOG_AGENT_KEY=<key> -- sniffdog mcp")

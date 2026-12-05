@@ -38,7 +38,7 @@
   "redirects": [
     {
       "source": "/source",
-      "destination": "https://github.com/Sidharth-06/SniffDog",
+      "destination": "https://github.com/sniffdog-dev/SniffDog",
       "permanent": false
     },
     {

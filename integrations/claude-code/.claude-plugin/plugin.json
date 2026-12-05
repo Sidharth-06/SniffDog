@@ -10,7 +10,7 @@
     "url": "https://sniffdog.dev"
   },
   "homepage": "https://sniffdog.dev",
-  "repository": "https://github.com/Sidharth-06/sniffdog_plugin",
+  "repository": "https://github.com/sniffdog-dev/sniffdog_plugin",
   "license": "Apache-2.0",
   "keywords": [
     "kubernetes",

@@ -163,7 +163,7 @@ def check_guard() -> Check:
 def check_claude_code() -> Check:
     if not shutil.which("claude"):
         return Check("claude code", None, "not installed here (optional)")
-    return Check("claude code", None, "plugin: /plugin marketplace add Sidharth-06/sniffdog_plugin, then "
+    return Check("claude code", None, "plugin: /plugin marketplace add sniffdog-dev/sniffdog_plugin, then "
                                       "/plugin install sniffdog@sniffdog")
 
 

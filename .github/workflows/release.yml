@@ -3,7 +3,7 @@ name: release
 #
 # Every build is installed the way users get it (uv, its own Python 3.11), smoke-tested, and the unit
 # tests run against the compiled modules. A version tag (v0.2.0) also publishes the wheels, their
-# SHA256SUMS and its signature SHA256SUMS.sig to the public releases of Sidharth-06/sniffdog_plugin,
+# SHA256SUMS and its signature SHA256SUMS.sig to the public releases of sniffdog-dev/sniffdog_plugin,
 # where the installers fetch them. Publishing needs two secrets:
 #   PLUGIN_RELEASE_TOKEN  a fine-grained token with Contents read/write on that repo only.
 #   RELEASE_SIGNING_KEY   the private RSA-3072 signing key, as PEM text. Its public half is embedded in
@@ -90,7 +90,7 @@ jobs:
       - name: check out Sniffdog Team (private)
         uses: actions/checkout@v4
         with:
-          repository: Sidharth-06/sniffdog-cloud
+          repository: sniffdog-dev/sniffdog-cloud
           ssh-key: ${{ secrets.TEAM_ADDON_DEPLOY_KEY }}
           path: team-src
           sparse-checkout: client
@@ -145,5 +145,5 @@ jobs:
         run: |
           [ -n "$GH_TOKEN" ] || { echo "PLUGIN_RELEASE_TOKEN is not set"; exit 1; }
           gh release create "$GITHUB_REF_NAME" dist/*.whl dist/SHA256SUMS dist/SHA256SUMS.sig \
-            --repo Sidharth-06/sniffdog_plugin --title "Sniffdog $GITHUB_REF_NAME" \
-            --notes "Install: curl -fsSL https://sniffdog.dev/install.sh | sh (macOS, Linux) or irm https://sniffdog.dev/install.ps1 | iex (Windows). Compiled builds. Open source under Apache-2.0: https://github.com/Sidharth-06/SniffDog"
+            --repo sniffdog-dev/sniffdog_plugin --title "Sniffdog $GITHUB_REF_NAME" \
+            --notes "Install: curl -fsSL https://sniffdog.dev/install.sh | sh (macOS, Linux) or irm https://sniffdog.dev/install.ps1 | iex (Windows). Compiled builds. Open source under Apache-2.0: https://github.com/sniffdog-dev/SniffDog"

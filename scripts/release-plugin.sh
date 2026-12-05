@@ -9,7 +9,7 @@
 set -euo pipefail
 
 PREFIX="integrations/claude-code"
-REMOTE="https://github.com/Sidharth-06/sniffdog_plugin.git"
+REMOTE="https://github.com/sniffdog-dev/sniffdog_plugin.git"
 BRANCH="plugin-release"
 
 cd "$(git rev-parse --show-toplevel)"

@@ -25,7 +25,7 @@ import typer
 from . import __version__
 from .backends import CLIError
 
-REPO = "Sidharth-06/sniffdog_plugin"
+REPO = "sniffdog-dev/sniffdog_plugin"
 RELEASES_API = f"https://api.github.com/repos/{REPO}/releases"
 
 # The release signing key's public half: the same one install.sh and install.ps1 embed.

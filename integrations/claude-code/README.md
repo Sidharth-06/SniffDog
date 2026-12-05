@@ -52,7 +52,7 @@ A command wrapped in `sniffdog try -- ...` is judged like the command it wraps. 
 2. In Claude Code:
 
    ```
-   /plugin marketplace add Sidharth-06/sniffdog_plugin
+   /plugin marketplace add sniffdog-dev/sniffdog_plugin
    /plugin install sniffdog@sniffdog
    ```
 
@@ -93,4 +93,4 @@ copying it.
 
 ## License
 
-[Apache-2.0](LICENSE). The source is at [github.com/Sidharth-06/SniffDog](https://github.com/Sidharth-06/SniffDog).
+[Apache-2.0](LICENSE). The source is at [github.com/sniffdog-dev/SniffDog](https://github.com/sniffdog-dev/SniffDog).

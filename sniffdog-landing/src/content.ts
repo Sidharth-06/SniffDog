@@ -2,8 +2,8 @@
 
 export const SITE = 'https://sniffdog.dev';
 export const VERSION = '0.2.3';
-export const PLUGIN_REPO = 'https://github.com/Sidharth-06/sniffdog_plugin';
-export const SOURCE_REPO = 'https://github.com/Sidharth-06/SniffDog';
+export const PLUGIN_REPO = 'https://github.com/sniffdog-dev/sniffdog_plugin';
+export const SOURCE_REPO = 'https://github.com/sniffdog-dev/SniffDog';
 
 /** The Team plan. The terms promise the price is on the pricing page at least 30 days before any charge. */
 export const TEAM_PRICE = { monthly: 199, yearly: 1990, people: 10, extraPerson: 15, trialDays: 14 };
@@ -20,7 +20,7 @@ export const PADDLE = {
 
 export const INSTALL_UNIX = 'curl -fsSL https://sniffdog.dev/install.sh | sh';
 export const INSTALL_WINDOWS = 'irm https://sniffdog.dev/install.ps1 | iex';
-export const PLUGIN_INSTALL = '/plugin marketplace add Sidharth-06/sniffdog_plugin\n/plugin install sniffdog@sniffdog';
+export const PLUGIN_INSTALL = '/plugin marketplace add sniffdog-dev/sniffdog_plugin\n/plugin install sniffdog@sniffdog';
 
 export const FAQ: Array<{ q: string; a: string }> = [
   {
@@ -33,7 +33,7 @@ export const FAQ: Array<{ q: string; a: string }> = [
   },
   {
     q: 'How do I use Sniffdog with Claude Code, Cursor or another AI agent?',
-    a: 'In Claude Code, run /plugin marketplace add Sidharth-06/sniffdog_plugin and then /plugin install sniffdog@sniffdog. Cursor, VS Code, Windsurf and other MCP clients add sniffdog mcp as an MCP server. Custom agents submit fixes with sniffdog referee submit. Agents can submit fixes and read verdicts. The MCP tools have no approve or promote operation, the approval commands need a person at a terminal, and the Claude Code plugin blocks Claude from running them.',
+    a: 'In Claude Code, run /plugin marketplace add sniffdog-dev/sniffdog_plugin and then /plugin install sniffdog@sniffdog. Cursor, VS Code, Windsurf and other MCP clients add sniffdog mcp as an MCP server. Custom agents submit fixes with sniffdog referee submit. Agents can submit fixes and read verdicts. The MCP tools have no approve or promote operation, the approval commands need a person at a terminal, and the Claude Code plugin blocks Claude from running them.',
   },
   {
     q: 'How is this different from canary deployments with Argo Rollouts or Flagger?',
@@ -69,7 +69,7 @@ export const FAQ: Array<{ q: string; a: string }> = [
   },
   {
     q: 'Is Sniffdog open source?',
-    a: 'Yes. The CLI, fix verification, safety guard, MCP server and Claude Code plugin are open source under Apache-2.0 at github.com/Sidharth-06/SniffDog. The Team plan’s add-on (sniffdog team install) and its hosted service are closed source; instead of asking you to trust them, they show their work: sniffdog team sent lists every request your machine sent and what it carried, and our staff can read your team’s records only through a request your admin approves with a passkey, read-only and logged.',
+    a: 'Yes. The CLI, fix verification, safety guard, MCP server and Claude Code plugin are open source under Apache-2.0 at github.com/sniffdog-dev/SniffDog. The Team plan’s add-on (sniffdog team install) and its hosted service are closed source; instead of asking you to trust them, they show their work: sniffdog team sent lists every request your machine sent and what it carried, and our staff can read your team’s records only through a request your admin approves with a passkey, read-only and logged.',
   },
 ];
 
