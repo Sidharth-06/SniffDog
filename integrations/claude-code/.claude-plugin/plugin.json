@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
+  "name": "sniffdog",
+  "displayName": "Sniffdog",
+  "version": "0.2.1",
+  "description": "Fixes that prove they work. Claude's Kubernetes fixes are tested on a copy of the workload against an unchanged copy before they reach production, and untested changes to a live cluster are stopped.",
+  "author": {
+    "name": "Sniffdog",
+    "email": "hello@sniffdog.dev",
+    "url": "https://sniffdog.dev"
+  },
+  "homepage": "https://sniffdog.dev",
+  "repository": "https://github.com/Sidharth-06/sniffdog_plugin",
+  "license": "Apache-2.0",
+  "keywords": [
+    "kubernetes",
+    "sre",
+    "incident",
+    "canary",
+    "verification",
+    "on-call"
+  ],
+  "userConfig": {
+    "guard": {
+      "type": "string",
+      "title": "Cluster guard",
+      "description": "What happens when Claude runs a command that changes a live cluster. auto: fixes Sniffdog can test go to the referee; anything else asks you first. block: stop them all. ask: always ask you. off: no guard.",
+      "options": [
+        "auto",
+        "block",
+        "ask",
+        "off"
+      ],
+      "default": "auto"
+    },
+    "agent_name": {
+      "type": "string",
+      "title": "Agent name",
+      "description": "The name Claude's fixes are recorded under on the scorecard.",
+      "default": "claude"
+    },
+    "server_url": {
+      "type": "string",
+      "title": "Team server URL",
+      "description": "Leave blank to run on this machine against your current kubeconfig. Set it to use your team's Sniffdog server.",
+      "default": ""
+    },
+    "agent_key": {
+      "type": "string",
+      "title": "Team agent key",
+      "description": "Only with a team server: the key from `sniffdog referee connect claude`. It can submit fixes and read verdicts, never approve them.",
+      "sensitive": true,
+      "default": ""
+    }
+  }
+}

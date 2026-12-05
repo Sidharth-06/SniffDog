@@ -1,0 +1,197 @@
+"""`sniffdog mcp`: Sniffdog as an MCP server for other agents (stdio), in-process.
+
+Locally it needs no server: `claude mcp add sniffdog -- sniffdog mcp --agent bits` and Claude Code can
+submit fixes to be proven on a copy of the workload. Against a team server it authenticates with the
+agent's own key (SNIFFDOG_SERVER_URL + SNIFFDOG_AGENT_KEY). Agents can submit and read verdicts; they
+can never approve or promote, which stays with people.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import threading
+
+from . import __version__
+
+INSTRUCTIONS = """\
+Sniffdog is a referee for production fixes. Submit the change you want to make (submit_fix); Sniffdog
+tests it on a copy of the workload against an unchanged copy under the same traffic, and returns a
+verdict with the measured effect. A person approves the test and any promotion to production.
+Never tell the user a fix worked until get_verdict says "proven".
+To experiment first, open a sandbox (sandbox_up): a walled virtual cluster holding a copy of the workload,
+where any kubectl command is allowed when it names the sandbox's kubeconfig. Submit what works with
+sandbox_submit.
+"""
+
+
+def build_server(backend, *, agent: str | None = None):
+    from mcp.server.mcpserver import MCPServer
+    from mcp.server.mcpserver.exceptions import ToolError
+    from mcp.types import ToolAnnotations
+
+    from .backends import CLIError
+
+    read = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False)
+    write = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False)
+    mcp = MCPServer("sniffdog", title="Sniffdog referee", instructions=INSTRUCTIONS, version=__version__)
+
+    async def call(fn, *args):
+        try:
+            return await asyncio.to_thread(fn, *args)
+        except CLIError as e:
+            raise ToolError(str(e)) from None
+
+    @mcp.tool(annotations=write)
+    async def submit_fix(workload: dict, change: list[dict], claim: dict | None = None,
+                         incident: dict | None = None, callback_url: str | None = None) -> dict:
+        """Submit a fix to be proven before it reaches production.
+
+        workload: {"namespace": "...", "deployment": "..."}.
+        change: [{"container": "app", "image"?: "...", "env"?: {"KEY": "value" or null to unset},
+                  "resources"?: {"limits": {"memory": "512Mi"}}}].
+        claim (optional, fixed at submission): {"metric": "error_rate" | "p99_latency" | "memory_usage" | ...,
+               "direction": "down" | "up", "min_effect_pct": 15}.
+        Returns the submission id; a person approves the test. Nothing changes in production."""
+        payload = {"workload": workload, "change": change, "claim": claim, "incident": incident,
+                   "callback_url": callback_url}
+        if agent and getattr(backend, "mode", "") == "local":
+            await call(backend.ensure_agent, agent)  # on this machine, starting the server for an agent connects it
+        return await call(backend.referee_submit, {k: v for k, v in payload.items() if v is not None}, agent)
+
+    @mcp.tool(annotations=read)
+    async def get_verdict(submission_id: str) -> dict:
+        """The verdict: a plain sentence first, then the measured effect, its confidence interval, the
+        do-no-harm checks, and whether production was touched."""
+        return await call(backend.referee_view, submission_id)
+
+    @mcp.tool(annotations=read)
+    async def scorecard() -> dict:
+        """How each agent's fixes have done when tested against an unchanged copy."""
+        return await call(backend.referee_scorecard)
+
+    # ── the sandbox: a walled virtual cluster where the agent may try anything ──
+
+    async def sandbox(fn, *args):
+        from .sandbox_cli import SandboxError
+
+        try:
+            return await asyncio.to_thread(fn, *args)
+        except (SandboxError, ValueError) as e:
+            raise ToolError(str(e)) from None
+
+    def record(sandbox_id: str) -> dict:
+        from backend.harness import sandboxes as S
+
+        try:
+            rec = S.load(sandbox_id)
+        except ValueError as e:
+            raise ToolError(str(e)) from None
+        if rec is None:
+            raise ToolError(f"no sandbox {sandbox_id} on this machine")
+        return rec
+
+    @mcp.tool(annotations=write)
+    async def sandbox_up(namespace: str, deployment: str, hours: float = 2.0) -> dict:
+        """Start a sandbox: a virtual cluster with walls (no way to the internet, the real cluster's API or the
+        original workload; checked by a probe) holding a copy of one Deployment. Secrets are placeholders.
+        Takes a minute or two. Inside it you may run any kubectl command, always with
+        `--kubeconfig <kubeconfig>` from the result; the guard lets those through. Nothing in production changes.
+        When something works, call sandbox_submit."""
+        from backend.harness import sandboxes as S
+
+        from . import sandbox_cli as C
+
+        seconds = int(min(max(hours * 3600, S.MIN_SECONDS), S.MAX_SECONDS))
+        rec = await sandbox(lambda: C.up(namespace, deployment, seconds, [], False, False, progress=lambda m: None))
+        return {"sandbox_id": rec["id"], "kubeconfig": rec["kubeconfig"], "namespace_inside": namespace,
+                "walls_checked": rec["walls"].get("checked"), "secrets": rec["secrets"], "notes": rec.get("notes"),
+                "expires": rec["expires"],
+                "use": f"kubectl --kubeconfig {rec['kubeconfig']} -n {namespace} get pods"}
+
+    @mcp.tool(annotations=read)
+    async def sandbox_status(sandbox_id: str) -> dict:
+        """How the copy is doing in the sandbox (ready, restarts, what it waits on) and what changed against
+        the original: image, env and resources changes can be submitted; anything else is listed as not
+        submittable."""
+        from . import sandbox_cli as C
+
+        info = await sandbox(C.inspect, record(sandbox_id))
+        return {k: v for k, v in info.items() if k != "patches"} | {"submittable": bool(info["patches"])}
+
+    @mcp.tool(annotations=write)
+    async def sandbox_submit(sandbox_id: str, claim: dict | None = None) -> dict:
+        """Send what changed in the sandbox to the referee, with how the changed copy ran. claim as in
+        submit_fix. A person approves the test on live traffic; nothing changes in production now."""
+        from backend.harness import sandboxes as S
+
+        from . import sandbox_cli as C
+
+        rec = record(sandbox_id)
+        info = await sandbox(C.inspect, rec)
+        if not info["patches"]:
+            raise ToolError("nothing to submit: no image, env or resources change in the sandbox"
+                            + (f" (not submittable: {'; '.join(info['unsupported'])})" if info["unsupported"] else ""))
+        if agent and getattr(backend, "mode", "") == "local":
+            await call(backend.ensure_agent, agent)
+        result = await call(backend.referee_submit, C.submission(rec, info, claim), agent)
+        rec.setdefault("submissions", []).append(result.get("submission_id"))
+        S.save(rec)
+        C._journal(rec, "sandbox.submit", f"sent to the referee as {result.get('submission_id')}: "
+                   + "; ".join(info["words"]), submission=result.get("submission_id"))
+        return result
+
+    @mcp.tool(annotations=write)
+    async def sandbox_down(sandbox_id: str) -> dict:
+        """Remove a sandbox now (its virtual cluster, namespace and copy)."""
+        from . import sandbox_cli as C
+
+        return {"removed": await sandbox(C.teardown, record(sandbox_id))}
+
+    return mcp
+
+
+class LazyBackend:
+    """Builds the backend on the first tool call, so the server answers Claude Code's handshake at once
+    (building the local backend takes seconds)."""
+
+    def __init__(self, factory):
+        self._factory, self._backend, self._lock = factory, None, threading.Lock()
+
+    def __getattr__(self, name):
+        if self._backend is None:
+            with self._lock:
+                if self._backend is None:
+                    self._backend = self._factory()
+        return getattr(self._backend, name)
+
+
+def _setting(name: str) -> str | None:
+    """An env setting, or None when blank or a placeholder the plugin host left unfilled (`${...}`)."""
+    v = (os.getenv(name) or "").strip()
+    return None if not v or v.startswith("${") else v
+
+
+def team_settings() -> tuple[str, str] | None:
+    """(server URL, agent key) when both are set: use the team server. Otherwise run locally."""
+    url, key = _setting("SNIFFDOG_SERVER_URL"), _setting("SNIFFDOG_AGENT_KEY")
+    return (url, key) if url and key else None
+
+
+def serve(agent: str | None) -> None:
+    from .backends import get_backend
+
+    if agent and agent.strip().startswith("${"):  # the plugin option was left unfilled
+        agent = "claude"
+    team = team_settings()
+    from . import telemetry
+
+    telemetry.set_source("mcp")  # reports from here are Claude Code, Cursor and other MCP clients
+    telemetry.event("mcp_start", agent=(agent or "")[:32], team=bool(team))
+    if team:  # the agent's key: fixes run here, records go to the team with this key (needs Sniffdog Team)
+        from . import addons
+
+        os.environ.setdefault("SNIFFDOG_SERVER_URL", team[0])
+        os.environ.setdefault("SNIFFDOG_TOKEN", team[1])
+    backend = LazyBackend((lambda: addons.backend({"server": team[0], "token": team[1]})) if team else get_backend)
+    build_server(backend, agent=agent).run(transport="stdio")

@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "sniffdog": {
+      "command": "sniffdog",
+      "args": ["mcp", "--agent", "${user_config.agent_name}"],
+      "env": {
+        "SNIFFDOG_SERVER_URL": "${user_config.server_url}",
+        "SNIFFDOG_AGENT_KEY": "${user_config.agent_key}"
+      }
+    }
+  }
+}

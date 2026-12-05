@@ -1,0 +1,133 @@
+name: ci
+on:
+  push: {branches: [main, "feature/**"]}
+  pull_request:
+
+env:
+  SNIFFDOG_TELEMETRY: "off"  # test runs are not users: nothing is reported from CI
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.11", cache: pip}
+      - uses: actions/setup-node@v4
+        with: {node-version: "20"}  # py-pglite runs real Postgres in-process via Node
+      - run: pip install -e ".[dev]"
+      - run: python -m pytest tests -q  # cluster tests skip themselves when no cluster is reachable
+
+  clean-install:
+    runs-on: ubuntu-latest  # what a user gets from `pip install sniffdog`: no torch, no server stack
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.11"}
+      - run: pip install .
+      - run: cd /tmp && sniffdog --help && python -I -c "import backend.harness, sniffdog.agent, sniffdog.cli"
+
+  kind:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.11", cache: pip}
+      - uses: helm/kind-action@v1
+        with: {cluster_name: sniffdog-test, version: v0.24.0}
+      - run: pip install -e ".[dev]"
+      - name: real-cluster tests (executor, canary, causal canary, clone safety)
+        env: {SNIFFDOG_REQUIRE_CLUSTER: "1"}  # a skipped cluster test must fail here, not pass silently
+        run: python -m pytest tests/integration/test_k8s_cluster.py -q -rs
+
+  kind-prometheus:
+    runs-on: ubuntu-latest  # Sniffdog finds a real kube-prometheus-stack by itself: no URL, no port-forward
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.11", cache: pip}
+      - uses: helm/kind-action@v1
+        with: {cluster_name: sniffdog-test, version: v0.24.0}
+      - name: install kube-prometheus-stack
+        run: |
+          helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+          helm install kps prometheus-community/kube-prometheus-stack -n monitoring --create-namespace             --set grafana.enabled=false --set nodeExporter.enabled=false --set alertmanager.enabled=false             --set prometheus.prometheusSpec.scrapeInterval=10s --wait --timeout 10m
+          kubectl -n monitoring get svc
+      - run: pip install -e ".[dev]"
+      - name: discovery and the doctor, on the real stack
+        env: {SNIFFDOG_REQUIRE_CLUSTER: "1", SNIFFDOG_TEST_DISCOVERY: "1"}
+        run: python -m pytest tests/integration/test_prometheus_discovery.py -q -rs
+      - name: the doctor, as a person would run it
+        env: {SNIFFDOG_AGENT_MODEL: "ollama:none"}
+        run: sniffdog doctor --quick
+      - name: a verdict on real traffic (a real fix is proven, a placebo is not)
+        env: {SNIFFDOG_REQUIRE_CLUSTER: "1", SNIFFDOG_TEST_TRAFFIC: "1"}
+        timeout-minutes: 30
+        run: python -m pytest tests/integration/test_real_traffic_verdict.py -q -rs
+
+  kind-sandbox:
+    runs-on: ubuntu-latest  # the agent sandbox, end to end: vCluster inside kind, walls enforced by Cilium
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.11", cache: pip}
+      - uses: helm/kind-action@v1
+        with: {cluster_name: sniffdog-sandbox, version: v0.24.0, config: .github/kind-cilium.yaml, wait: 0s}
+      - name: install Cilium (enforces NetworkPolicy)
+        run: |
+          helm repo add cilium https://helm.cilium.io/
+          helm install cilium cilium/cilium -n kube-system --set ipam.mode=kubernetes --wait --timeout 10m
+          kubectl wait --for=condition=Ready nodes --all --timeout=5m
+      - name: install the vcluster CLI
+        run: |
+          curl -fsSL -o vcluster https://github.com/loft-sh/vcluster/releases/latest/download/vcluster-linux-amd64
+          sudo install -m 0755 vcluster /usr/local/bin/vcluster && vcluster --version
+      - run: pip install -e ".[dev]"
+      - name: a workload to copy
+        run: |
+          kubectl create namespace demo
+          kubectl -n demo create deployment web --image=registry.k8s.io/e2e-test-images/agnhost:2.53 --port=8080 -- /agnhost netexec --http-port=8080
+          kubectl -n demo create configmap web-config --from-literal=MODE=prod
+          kubectl -n demo create secret generic web-secret --from-literal=TOKEN=real-value-must-not-be-copied
+          kubectl -n demo set env deploy/web --from=configmap/web-config
+          kubectl -n demo set env deploy/web --from=secret/web-secret
+          kubectl -n demo expose deploy/web --port=80 --target-port=8080
+          kubectl -n demo rollout status deploy/web --timeout=3m
+      - name: the sandbox, as a person or an agent would use it
+        env: {SNIFFDOG_TELEMETRY: "off"}
+        run: |
+          set -euo pipefail
+          sniffdog sandbox demo/web --for 30m --json | tee up.json
+          ID=$(python -c "import json;print(json.load(open('up.json'))['id'])")
+          KC=$(python -c "import json;print(json.load(open('up.json'))['kubeconfig'])")
+          python -c "import json;r=json.load(open('up.json'));assert r['walls']['checked'] is True, r['walls']"
+          kubectl --kubeconfig "$KC" -n demo get deploy,svc,cm,secret
+          # the copied secret is a placeholder, never the real value
+          test "$(kubectl --kubeconfig "$KC" -n demo get secret web-secret -o jsonpath='{.data.TOKEN}' | base64 -d)" = sniffdog-sandbox-placeholder
+          kubectl --kubeconfig "$KC" -n demo set env deploy/web POOL_SIZE=40
+          kubectl --kubeconfig "$KC" -n demo rollout status deploy/web --timeout=3m
+          sniffdog sandbox "$ID" --json | tee status.json
+          python -c "import json;s=json.load(open('status.json'));assert s['patches'] and s['ready'], s"
+          # the real workload did not change
+          if kubectl -n demo get deploy web -o jsonpath='{.spec.template.spec.containers[0].env}' | grep -q POOL_SIZE; then
+            echo "the real workload changed"; exit 1
+          fi
+          sniffdog sandbox submit "$ID" --agent ci
+          sniffdog sandbox down "$ID"
+          kubectl wait --for=delete namespace "sniffdog-$ID" --timeout=3m || ! kubectl get namespace "sniffdog-$ID"
+
+  site:
+    runs-on: ubuntu-latest
+    defaults: {run: {working-directory: sniffdog-landing}}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: "20", cache: npm, cache-dependency-path: sniffdog-landing/package-lock.json}
+      - run: npm ci
+      - name: the site and the plugin publish the same license as the product
+        run: |
+          diff <(tr -d '\r' < ../LICENSE) <(tr -d '\r' < src/legal/LICENSE.txt)
+          diff <(tr -d '\r' < ../LICENSE) <(tr -d '\r' < ../integrations/claude-code/LICENSE)
+      - run: npm run lint
+      - run: npm run build

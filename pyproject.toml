@@ -1,0 +1,65 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sniffdog"
+version = "0.2.3"
+description = "Fixes that prove they work: an on-call agent for Kubernetes."
+readme = "README.md"
+license = {text = "Apache-2.0"}
+requires-python = ">=3.11"
+keywords = ["sre", "kubernetes", "infrastructure", "observability", "incident-response"]
+authors = [
+    {name = "Sidharth Krishna K T"}
+]
+
+dependencies = [
+    "jsonschema>=4.20",
+    # the CLI, agent, fix harness, MCP server and GitOps: everything `pip install sniffdog` needs
+    "httpx>=0.25.0",
+    "pydantic>=2.0.0",
+    "langgraph>=1.2,<2",
+    "langgraph-checkpoint-sqlite>=3.1,<4",
+    "langchain-core>=1.6,<2",
+    "langchain-openai>=1.7,<2",
+    "langchain-anthropic>=1.7,<2",
+    "deepagents>=0.7,<1",
+    "mcp>=2.3,<3",
+    "typer>=0.25",
+    "rich>=15",
+    "prompt_toolkit>=3.0",
+    "textual>=8.2,<9",  # the home screen (`sniffdog` with no arguments)
+    "keyring>=25",  # model API keys live in the OS keychain (sniffdog setup)
+    "ruamel.yaml>=0.18,<0.20",  # GitOps edits that keep comments and formatting
+    "kubernetes>=29.0.0",
+    "psycopg[binary]>=3.1.0",
+    "numpy>=1.23",
+    "onnxruntime>=1.20",  # the bundled forecaster (Toto 2.0, sniffdog_models/toto2-4m.onnx)
+    "slack_sdk>=3.27",  # two-way Slack (Socket Mode: buttons without a public URL)
+    "cryptography>=42",  # the team key: change values reach the team server sealed (AES-256-GCM)
+]
+
+[project.optional-dependencies]
+laya = ["laya>=0.4"]
+ollama = ["langchain-ollama>=1.0"]  # SNIFFDOG_AGENT_MODEL=ollama:<model>
+dev = ["pytest>=7.0", "pytest-cov>=4.0", "pytest-asyncio>=0.21.0", "py-pglite[psycopg]>=0.5"]  # real Postgres in tests, no Docker (needs Node.js)
+
+[project.scripts]
+sniffdog = "sniffdog.cli:main"
+sniffdog-guard = "sniffdog.guard:main"
+
+[tool.setuptools.packages.find]
+include = ["sniffdog", "sniffdog.*", "backend", "backend.*"]
+
+[tool.setuptools.package-data]
+sniffdog = ["models/*.onnx", "evolve/LICENSE.harness2"]
+
+[tool.setuptools.exclude-package-data]
+"*" = ["test_*.py", "__pycache__/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+# py-pglite ships a plugin that takes over collection; tests use PGlite through their own fixture
+addopts = "-p no:py_pglite"

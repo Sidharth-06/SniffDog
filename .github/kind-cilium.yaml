@@ -1,0 +1,8 @@
+# kind without its default network plugin, so Cilium (which enforces NetworkPolicy) can be installed.
+# The agent sandbox's walls are NetworkPolicies: on kind's default plugin they would not be enforced.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+networking:
+  disableDefaultCNI: true
+nodes:
+  - role: control-plane

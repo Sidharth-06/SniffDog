@@ -1,0 +1,149 @@
+name: release
+# Compiled builds of Sniffdog: no Python source, bytecode or stubs ship.
+#
+# Every build is installed the way users get it (uv, its own Python 3.11), smoke-tested, and the unit
+# tests run against the compiled modules. A version tag (v0.2.0) also publishes the wheels, their
+# SHA256SUMS and its signature SHA256SUMS.sig to the public releases of Sidharth-06/sniffdog_plugin,
+# where the installers fetch them. Publishing needs two secrets:
+#   PLUGIN_RELEASE_TOKEN  a fine-grained token with Contents read/write on that repo only.
+#   RELEASE_SIGNING_KEY   the private RSA-3072 signing key, as PEM text. Its public half is embedded in
+#                         sniffdog-landing/public/install.sh and install.ps1, which refuse a release
+#                         whose SHA256SUMS isn't signed with it. The publish job checks they match.
+on:
+  push:
+    tags: ["v*"]
+    branches: [main, "feature/**"]
+    paths: ["release/**", ".github/workflows/release.yml", "sniffdog-landing/public/install.*"]
+  workflow_dispatch:
+
+permissions: {contents: read}
+
+env:
+  SNIFFDOG_TELEMETRY: "off"  # test runs are not users: nothing is reported from CI
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: windows-latest, name: windows-x64}
+          - {os: ubuntu-22.04, name: linux-x64}        # older glibc, so the build runs on more distros
+          - {os: ubuntu-22.04-arm, name: linux-arm64}
+          - {os: macos-15, name: macos-arm64}   # macos-14 runners are no longer offered
+          - {os: macos-15-intel, name: macos-x64}
+    runs-on: ${{ matrix.os }}
+    defaults: {run: {shell: bash}}
+    env: {UV_PYTHON_PREFERENCE: only-managed}  # install with uv's own Python, like a user without one
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.11"}
+      - uses: astral-sh/setup-uv@v6
+      - run: python -m pip install "nuitka>=4.3,<5" pytest
+      - name: release tooling tests
+        run: python -m pytest tests/test_release_wheel.py -q -p no:cacheprovider
+      - name: compile and build the wheel (fails if any source would ship)
+        run: python -m release.build_wheel --out dist
+      - name: install it like a user
+        run: |
+          uv tool install --python 3.11 dist/*.whl
+          echo "$(uv tool dir --bin)" >> "$GITHUB_PATH"
+      - name: smoke test
+        run: |
+          tool="$(uv tool dir)/sniffdog"
+          py="$tool/bin/python"; [ -x "$py" ] || py="$tool/Scripts/python.exe"
+          "$py" release/smoke.py --in-env
+      - name: unit tests against the compiled modules
+        run: |
+          tool="$(uv tool dir)/sniffdog"
+          py="$tool/bin/python"; [ -x "$py" ] || py="$tool/Scripts/python.exe"
+          uv pip install --python "$py" "pytest>=7" "pytest-asyncio>=0.21"
+          "$py" release/test_installed.py
+      - name: the installer, against a local copy of this release
+        run: |
+          rel="$RUNNER_TEMP/rel"; mkdir -p "$rel" && cp dist/*.whl "$rel/"
+          keys="$RUNNER_TEMP/keys"  # the fake release signs with a throwaway key made here
+          python release/fake_release.py "$rel" 8765 "$keys" > "$RUNNER_TEMP/fake.log" 2>&1 &
+          for i in $(seq 1 60); do curl -fs -o /dev/null http://127.0.0.1:8765/releases/latest && break; sleep 1; done
+          export SNIFFDOG_RELEASES_API=http://127.0.0.1:8765/releases
+          export SNIFFDOG_RELEASE_PUBKEY="$keys/test-pubkey.pem"  # sh installer
+          export SNIFFDOG_RELEASE_PUBKEY_MODULUS="$(cat "$keys/test-pubkey.modulus")"  # PowerShell installer
+          export UV_TOOL_DIR="$RUNNER_TEMP/it-tools" UV_TOOL_BIN_DIR="$RUNNER_TEMP/it-bin"
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            run_installer() { powershell -NoProfile -ExecutionPolicy Bypass -Command \
+              "\$env:Path = '$UV_TOOL_BIN_DIR;' + \$env:Path; Get-Content -Raw sniffdog-landing/public/install.ps1 | Invoke-Expression"; }
+          else
+            run_installer() { PATH="$UV_TOOL_BIN_DIR:$PATH" sh sniffdog-landing/public/install.sh; }
+          fi
+          run_installer
+          if [ "$RUNNER_OS" = "Windows" ]; then "$(cygpath -u "$UV_TOOL_BIN_DIR")/sniffdog.exe" --version
+          else "$UV_TOOL_BIN_DIR/sniffdog" --version; fi
+          # a SHA256SUMS changed after signing must be refused, by the signature check
+          echo "# tampered" >> "$rel/SHA256SUMS"
+          if run_installer > "$RUNNER_TEMP/tampered.log" 2>&1; then
+            echo "the installer accepted a tampered SHA256SUMS"; exit 1
+          fi
+          grep -q "signature check failed" "$RUNNER_TEMP/tampered.log" || { cat "$RUNNER_TEMP/tampered.log"; echo "refused, but not for the signature"; exit 1; }
+      # Sniffdog Team, the paid add-on: compiled here from the private repository (read with a read-only deploy key),
+      # after every test above so it never mixes with the CLI's own install. Its source never leaves this runner.
+      - name: check out Sniffdog Team (private)
+        uses: actions/checkout@v4
+        with:
+          repository: Sidharth-06/sniffdog-cloud
+          ssh-key: ${{ secrets.TEAM_ADDON_DEPLOY_KEY }}
+          path: team-src
+          sparse-checkout: client
+      - name: compile Sniffdog Team (fails if any source would ship, or its version is not the CLI's)
+        run: |
+          python -m release.build_wheel --addon team-src/client --out dist --build build/nuitka-team
+          rm -rf team-src build/nuitka-team
+          ls dist/sniffdog_team-*.whl
+      - uses: actions/upload-artifact@v4
+        with: {name: "wheel-${{ matrix.name }}", path: dist/*.whl, if-no-files-found: error}
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.11"}
+      - uses: actions/download-artifact@v4
+        with: {path: dist, pattern: "wheel-*", merge-multiple: true}
+      - name: the tag matches the package version
+        run: |
+          version=$(python -c "import tomllib;print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
+          [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME but pyproject says $version"; exit 1; }
+      - name: leak check every wheel again, then checksums
+        run: |
+          for w in dist/*.whl; do python -m release.build_wheel --check "$w"; done
+          cd dist && sha256sum *.whl > SHA256SUMS && cat SHA256SUMS
+      - name: sign the checksums
+        env: {RELEASE_SIGNING_KEY: "${{ secrets.RELEASE_SIGNING_KEY }}"}
+        run: |
+          [ -n "$RELEASE_SIGNING_KEY" ] || { echo "RELEASE_SIGNING_KEY is not set"; exit 1; }
+          umask 077  # the key file is readable by this job only, and deleted as soon as it has signed
+          key="$(mktemp)"
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$RELEASE_SIGNING_KEY" > "$key"
+          openssl dgst -sha256 -sign "$key" -out dist/SHA256SUMS.sig dist/SHA256SUMS
+          openssl pkey -in "$key" -pubout -out "$RUNNER_TEMP/derived.pub.pem"
+          rm -f "$key"
+          # the signature must verify under the key the installers embed, or they would reject this release
+          openssl dgst -sha256 -verify "$RUNNER_TEMP/derived.pub.pem" -signature dist/SHA256SUMS.sig dist/SHA256SUMS
+          sed -n 's/^RELEASE_PUBKEY="//;/BEGIN PUBLIC KEY/,/END PUBLIC KEY/p' sniffdog-landing/public/install.sh \
+            | sed 's/"$//' > "$RUNNER_TEMP/embedded.pub.pem"
+          [ "$(openssl pkey -pubin -in "$RUNNER_TEMP/derived.pub.pem" -pubout)" = "$(openssl pkey -pubin -in "$RUNNER_TEMP/embedded.pub.pem" -pubout)" ] \
+            || { echo "RELEASE_SIGNING_KEY isn't the key embedded in install.sh; the installers would reject this release"; exit 1; }
+          mod="$(python -c 'import sys; from pathlib import Path; from release.fake_release import public_modulus_b64; print(public_modulus_b64(Path(sys.argv[1])))' "$RUNNER_TEMP/derived.pub.pem")"
+          grep -q "\"$mod\"" sniffdog-landing/public/install.ps1 \
+            || { echo "RELEASE_SIGNING_KEY isn't the key embedded in install.ps1; the installers would reject this release"; exit 1; }
+      - name: publish to the public releases
+        env: {GH_TOKEN: "${{ secrets.PLUGIN_RELEASE_TOKEN }}"}
+        run: |
+          [ -n "$GH_TOKEN" ] || { echo "PLUGIN_RELEASE_TOKEN is not set"; exit 1; }
+          gh release create "$GITHUB_REF_NAME" dist/*.whl dist/SHA256SUMS dist/SHA256SUMS.sig \
+            --repo Sidharth-06/sniffdog_plugin --title "Sniffdog $GITHUB_REF_NAME" \
+            --notes "Install: curl -fsSL https://sniffdog.dev/install.sh | sh (macOS, Linux) or irm https://sniffdog.dev/install.ps1 | iex (Windows). Compiled builds. Open source under Apache-2.0: https://github.com/Sidharth-06/SniffDog"

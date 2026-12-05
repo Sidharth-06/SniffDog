@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
+  "name": "sniffdog",
+  "description": "Sniffdog's plugin for Claude Code: Kubernetes fixes proven against an unchanged copy before production.",
+  "owner": {
+    "name": "Sniffdog",
+    "email": "hello@sniffdog.dev"
+  },
+  "plugins": [
+    {
+      "name": "sniffdog",
+      "source": "./",
+      "description": "Fixes that prove they work: Claude's Kubernetes fixes are tested against an unchanged copy before production.",
+      "category": "devops",
+      "tags": [
+        "kubernetes",
+        "sre",
+        "incident-response"
+      ]
+    }
+  ]
+}

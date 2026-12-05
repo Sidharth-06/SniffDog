@@ -1,0 +1,44 @@
+Third-party notices for Sniffdog
+
+Sniffdog's own code is written from scratch, except where items 3 and 4 say otherwise. It builds on the following
+third-party work, each used under its own license, which applies to that work and is not changed by Sniffdog's
+license.
+
+1. Laya (optional decision model) - convaiinnovations/laya - Apache License 2.0
+   https://www.apache.org/licenses/LICENSE-2.0
+
+2. Toto 2.0 (the forecaster, shipped as sniffdog_models/toto2-4m.onnx) - Datadog, Inc. - Apache License 2.0
+   Model: https://huggingface.co/Datadog/Toto-2.0-4m  License: https://www.apache.org/licenses/LICENSE-2.0
+   Modified by Sniffdog: exported to ONNX with a fixed 512-step context and 96-step horizon, and graph-optimized.
+
+3. Harness² (the method behind sniffdog/evolve: how Sniffdog learns from its own incidents) - Google LLC -
+   Apache License 2.0
+   https://github.com/google-research/harness2 (commit 6868817)  License: sniffdog/evolve/LICENSE.harness2
+   The method modules (context, ledger, library, prompts, recursion, runmark, schedule, selection, spec, tree,
+   proposer) are included with their copyright headers. Modified by Sniffdog: the improver runs as a
+   Sniffdog agent on the user's own model instead of the Claude Code or OpenCode command line; settings come from
+   Sniffdog instead of environment files and Vertex; a Sniffdog editable surface and its prompts were added;
+   file locking and relative paths work on Windows; benchmarks, substrates, the judge, the report and the
+   command-line tools were left out.
+   Each modified file says so under its header.
+
+4. Kimi Vendor Verifier (the tool-call checks in sniffdog/toolcheck.py) - Moonshot AI - MIT License
+   https://github.com/MoonshotAI/Kimi-Vendor-Verifier (commit 94ab363, kimi_toolcall.py)
+   Modified by Sniffdog: the checks run on every model call inside the agent and send a broken call back to the
+   model, the list of control tokens covers Qwen, Llama, Mistral and gpt-oss as well as Kimi, and a short probe
+   with Sniffdog's own tools replaces the inspect-ai benchmark.
+
+   Copyright (c) 2026 Moonshot AI
+   Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+   documentation files (the "Software"), to deal in the Software without restriction, including without
+   limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the
+   Software, and to permit persons to whom the Software is furnished to do so, subject to the following
+   conditions: The above copyright notice and this permission notice shall be included in all copies or
+   substantial portions of the Software. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+   OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE
+   AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR
+   OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+   WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+5. Python and JavaScript dependencies are installed from their own packages and keep their own
+   licenses (see each package's metadata, e.g. `pip show <package>`).
