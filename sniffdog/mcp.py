@@ -18,11 +18,56 @@ INSTRUCTIONS = """\
 Sniffdog is a referee for production fixes. Submit the change you want to make (submit_fix); Sniffdog
 tests it on a copy of the workload against an unchanged copy under the same traffic, and returns a
 verdict with the measured effect. A person approves the test and any promotion to production.
-Never tell the user a fix worked until get_verdict says "proven".
+Never tell the user a fix worked until get_verdict says "proven". Before proposing a fix, call history to see
+what was already tried on the workload; if submit_fix reports already_tried or running, tell the user.
 To experiment first, open a sandbox (sandbox_up): a walled virtual cluster holding a copy of the workload,
 where any kubectl command is allowed when it names the sandbox's kubeconfig. Submit what works with
 sandbox_submit.
 """
+
+
+def submitted_keys(change: list[dict]) -> list[str]:
+    """The change keys of a submit_fix payload, in the same form as a fix item's ``changes``."""
+    keys: list[str] = []
+    for c in change or []:
+        name = c.get("container") or "app"
+        if c.get("image"):
+            keys.append(f"{name}:image")
+        keys += [f"{name}:env:{k}" for k in sorted(c.get("env") or {})]
+        for kind, values in sorted((c.get("resources") or {}).items()):
+            keys += [f"{name}:resources:{kind}.{n}" for n in sorted(values or {})]
+    return keys
+
+
+def history_items(backend, namespace: str, deployment: str, limit: int = 10) -> list[dict]:
+    items = backend.fixes(service=f"{namespace}/{deployment}", limit=limit)
+    return [{"id": i.get("id"), "changes": i.get("changes") or [], "status": i.get("status"),
+             "outcome": i.get("outcome"), "evidence": i.get("evidence"),
+             "by": i.get("approved_by") or i.get("source"), "when": i.get("updated_at"),
+             "origin": i.get("origin", "local")} for i in items]
+
+
+def submission_notes(backend, workload: dict, change: list[dict], own_id: str | None) -> dict:
+    """What the agent should know about this workload: fixes like this one that were refuted or made things worse,
+    and fixes running now. Best effort: any failure just leaves the notes out."""
+    ns, dep = workload.get("namespace"), workload.get("deployment")
+    if not ns or not dep:
+        return {}
+    try:
+        past = [h for h in history_items(backend, ns, dep, limit=50) if h["id"] != own_id]
+    except Exception:  # noqa: BLE001 - the submission itself already succeeded
+        return {}
+    mine = set(submitted_keys(change))
+    tried = [{"id": h["id"], "verdict": h["outcome"], "by": h["by"], "when": h["when"],
+              "same": sorted(mine & set(h["changes"]))}
+             for h in past if h["outcome"] in ("refuted", "aborted") and mine & set(h["changes"])]
+    running = [{"id": h["id"], "by": h["by"], "since": h["when"]} for h in past if h["status"] == "running"]
+    out: dict = {}
+    if tried:
+        out["already_tried"] = tried[:5]
+    if running:
+        out["running"] = running[:5]
+    return out
 
 
 def team_notice(team: tuple[str, str] | None) -> str | None:
@@ -76,7 +121,19 @@ def build_server(backend, *, agent: str | None = None, notice: str | None = None
                    "callback_url": callback_url}
         if agent and getattr(backend, "mode", "") == "local":
             await call(backend.ensure_agent, agent)  # on this machine, starting the server for an agent connects it
-        return told(await call(backend.referee_submit, {k: v for k, v in payload.items() if v is not None}, agent))
+        result = await call(backend.referee_submit, {k: v for k, v in payload.items() if v is not None}, agent)
+        if isinstance(result, dict):
+            result = {**result, **await asyncio.to_thread(submission_notes, backend, workload, change,
+                                                          result.get("contract_id") or result.get("submission_id"))}
+        return told(result)
+
+    @mcp.tool(annotations=read)
+    async def history(namespace: str, deployment: str, limit: int = 10) -> dict:
+        """What was already tried on this workload and how it went (this machine's fixes; on a Sniffdog Team, the
+        whole team's): each fix's changes, its verdict, who proposed or approved it and when. Check it before
+        proposing a fix, so a fix that was refuted is not tried again."""
+        return {"workload": f"{namespace}/{deployment}",
+                "fixes": await call(history_items, backend, namespace, deployment, max(1, min(limit, 50)))}
 
     @mcp.tool(annotations=read)
     async def get_verdict(submission_id: str) -> dict:

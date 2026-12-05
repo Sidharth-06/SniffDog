@@ -57,6 +57,78 @@ SEPARATORS = {"&&", "||", ";", "|", "&", ";;", "\n"}
 ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 
 
+# Sniffdog Team keeps these two small files fresh (never the guard: it makes no network call). Without them, or
+# when they cannot be read, the guard behaves exactly as before.
+POLICY_FILE, RUNNING_FILE = "team-policy.json", "team-running.json"
+RUNNING_FRESH_SECONDS = 600
+STRICTNESS = {"off": 0, "auto": 1, "ask": 2, "block": 3}
+
+
+def sniffdog_home() -> str:
+    return os.getenv("SNIFFDOG_HOME") or os.path.join(os.path.expanduser("~"), ".sniffdog")
+
+
+def _read_json(name: str) -> dict:
+    try:
+        with open(os.path.join(sniffdog_home(), name), encoding="utf-8") as fh:
+            data = json.load(fh)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def team_rules() -> list[dict]:
+    rules = _read_json(POLICY_FILE).get("rules")
+    if not isinstance(rules, list):
+        return []
+    return [r for r in rules if isinstance(r, dict) and isinstance(r.get("pattern"), str)
+            and r.get("mode") in ("auto", "ask", "block")]
+
+
+def effective_mode(local: str, namespace: str | None, rules: list[dict] | None = None) -> tuple[str, dict | None]:
+    """The stricter of this person's own setting and the first team rule matching the namespace (a command with no
+    namespace only meets a rule for ``*``). Returns the mode and the team rule when the team's rule decided."""
+    import fnmatch
+
+    rules = team_rules() if rules is None else rules
+    for r in rules:
+        if fnmatch.fnmatchcase(namespace or "", r["pattern"]) if namespace else r["pattern"] == "*":
+            if STRICTNESS[r["mode"]] > STRICTNESS.get(local, 1):
+                return r["mode"], r
+            break
+    return local, None
+
+
+def running_note(namespace: str | None, deployment: str | None, now: float | None = None) -> str:
+    """"@priya is running a fix on shop/checkout (since 14:02)", from the add-on's file, when fresh."""
+    import time
+
+    data = _read_json(RUNNING_FILE)
+    now = time.time() if now is None else now
+    try:
+        if now - float(data.get("at", 0)) > RUNNING_FRESH_SECONDS:
+            return ""
+    except (TypeError, ValueError):
+        return ""
+    target = f"{namespace}/{deployment}" if namespace else None
+    hits = [r for r in data.get("running") or [] if isinstance(r, dict) and deployment
+            and (r.get("workload") == target or (not namespace and str(r.get("workload", "")).endswith("/" + deployment)))]
+    if not hits:
+        return ""
+    who = ", ".join(f"@{r.get('by') or 'a teammate'} ({r.get('id')})" for r in hits[:3])
+    return f" Note: {who} already running a fix on this workload; coordinate before adding another."
+
+
+def _namespace_of(segment: str) -> str | None:
+    tokens = _tokens(segment)
+    for i, t in enumerate(tokens):
+        if t in ("-n", "--namespace") and i + 1 < len(tokens):
+            return tokens[i + 1]
+        if t.startswith("--namespace="):
+            return t.split("=", 1)[1]
+    return None
+
+
 @dataclass
 class Hit:
     segment: str
@@ -376,9 +448,13 @@ def _out(decision: str, reason: str) -> dict:
                                    "permissionDecisionReason": reason}}
 
 
-def decide(event: dict, mode: str = "auto") -> dict | None:
-    """The hook's answer for one PreToolUse event, or None to let the call through untouched."""
-    if mode == "off" or event.get("tool_name") not in SHELL_TOOLS:
+def decide(event: dict, mode: str = "auto", rules: list[dict] | None = None) -> dict | None:
+    """The hook's answer for one PreToolUse event, or None to let the call through untouched. A team rule (Sniffdog
+    Team's policy file) can make it stricter than the person's own setting, never looser."""
+    if event.get("tool_name") not in SHELL_TOOLS:
+        return None
+    rules = team_rules() if rules is None else rules
+    if mode == "off" and not rules:
         return None
     command = (event.get("tool_input") or {}).get("command")
     if not isinstance(command, str):
@@ -386,15 +462,21 @@ def decide(event: dict, mode: str = "auto") -> dict | None:
     hit = classify(command)
     if hit is None:
         return None
+    workload = (hit.proposal or {}).get("workload") or {}
+    namespace = workload.get("namespace") or _namespace_of(hit.segment)
+    mode, rule = effective_mode(mode, namespace, rules)
+    if mode == "off":
+        return None
+    why = f" (your team's rule for {rule['pattern']}: {rule['mode']})" if rule else ""
     if hit.kind == "approval":
         return _out("deny", _approval_reason(hit))
     if mode == "ask":
-        return _out("ask", _ask_reason(hit))
+        return _out("ask", _ask_reason(hit) + why)
     if hit.proposal is not None:
-        return _out("deny", _redirect_reason(hit))
+        return _out("deny", _redirect_reason(hit) + why + running_note(namespace, workload.get("deployment")))
     if mode == "block":
-        return _out("deny", _block_reason(hit))
-    return _out("ask", _ask_reason(hit))
+        return _out("deny", _block_reason(hit) + why)
+    return _out("ask", _ask_reason(hit) + why)
 
 
 def mode_from_env() -> str:

@@ -147,6 +147,23 @@ def normalize_handle(handle: str) -> str:
     return h
 
 
+def change_keys(contract) -> list[str]:
+    """What a fix changes, as comparable keys: ``app:image``, ``app:env:POOL_SIZE``, ``app:resources:limits.memory``.
+    Two fixes that share a key changed the same thing (history and "already tried" compare them)."""
+    keys: list[str] = []
+    for a in contract.actions:
+        p = getattr(a, "container_patch", None)
+        if p is None:
+            continue
+        c = p.container
+        if p.image:
+            keys.append(f"{c}:image")
+        keys += [f"{c}:env:{k}" for k in sorted(p.env)]
+        for kind, values in sorted(p.resources.items()):
+            keys += [f"{c}:resources:{kind}.{name}" for name in sorted(values)]
+    return keys
+
+
 def workload(contract) -> tuple[str | None, str | None]:
     for a in contract.actions:
         if a.kind.value != "notify":
@@ -314,6 +331,7 @@ class Workspace:
             "workload": f"{ns}/{dep}" if dep else None,
             "incident_id": c.incident_id,
             "hypothesis": c.hypothesis,
+            "changes": change_keys(c),
             "source": c.source,
             "approved_by": att.approved_by,
             "evidence": att.evidence.value if att.evidence else None,
