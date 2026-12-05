@@ -78,55 +78,81 @@ def _read_json(name: str) -> dict:
 
 
 def team_rules() -> list[dict]:
-    rules = _read_json(POLICY_FILE).get("rules")
-    if not isinstance(rules, list):
+    """The team's rules from Sniffdog Team's file; anything unreadable counts as no rules."""
+    try:
+        rules = _read_json(POLICY_FILE).get("rules")
+        if not isinstance(rules, list):
+            return []
+        return [r for r in rules if isinstance(r, dict) and isinstance(r.get("pattern"), str)
+                and r.get("mode") in ("auto", "ask", "block")]
+    except Exception:  # noqa: BLE001 - deep nesting, odd types: as if there were no file
         return []
-    return [r for r in rules if isinstance(r, dict) and isinstance(r.get("pattern"), str)
-            and r.get("mode") in ("auto", "ask", "block")]
 
 
 def effective_mode(local: str, namespace: str | None, rules: list[dict] | None = None) -> tuple[str, dict | None]:
-    """The stricter of this person's own setting and the first team rule matching the namespace (a command with no
-    namespace only meets a rule for ``*``). Returns the mode and the team rule when the team's rule decided."""
+    """The stricter of this person's own setting and the team's rules, whatever their order: the strictest rule
+    matching the namespace. A command whose namespace is unknown (none named, or all namespaces) meets the strictest
+    rule the team has: a safety net fails closed. Returns the mode and the team rule when the team's rule decided."""
     import fnmatch
 
     rules = team_rules() if rules is None else rules
-    for r in rules:
-        if fnmatch.fnmatchcase(namespace or "", r["pattern"]) if namespace else r["pattern"] == "*":
-            if STRICTNESS[r["mode"]] > STRICTNESS.get(local, 1):
-                return r["mode"], r
-            break
+    if namespace:
+        matching = [r for r in rules if fnmatch.fnmatchcase(namespace, r["pattern"])]
+    else:
+        matching = list(rules)
+    if not matching:
+        return local, None
+    rule = max(matching, key=lambda r: STRICTNESS[r["mode"]])
+    if STRICTNESS[rule["mode"]] > STRICTNESS.get(local, 1):
+        return rule["mode"], rule
     return local, None
 
 
 def running_note(namespace: str | None, deployment: str | None, now: float | None = None) -> str:
-    """"@priya is running a fix on shop/checkout (since 14:02)", from the add-on's file, when fresh."""
+    """"@priya (fc_...) already running a fix on this workload", from the add-on's file, when fresh. Anything odd in
+    the file means no note, never an error."""
+    import math
     import time
 
-    data = _read_json(RUNNING_FILE)
-    now = time.time() if now is None else now
     try:
-        if now - float(data.get("at", 0)) > RUNNING_FRESH_SECONDS:
+        data = _read_json(RUNNING_FILE)
+        now = time.time() if now is None else now
+        at = float(data.get("at", 0))
+        if not math.isfinite(at) or not 0 <= now - at <= RUNNING_FRESH_SECONDS:
             return ""
-    except (TypeError, ValueError):
+        entries = data.get("running")
+        if not isinstance(entries, list) or not deployment:
+            return ""
+        target = f"{namespace}/{deployment}" if namespace else None
+        hits = [r for r in entries if isinstance(r, dict) and (
+            r.get("workload") == target or (not namespace and str(r.get("workload", "")).endswith("/" + deployment)))]
+        if not hits:
+            return ""
+        who = ", ".join(f"@{r.get('by') or 'a teammate'} ({r.get('id')})" for r in hits[:3])
+        return f" Note: {who} already running a fix on this workload; coordinate before adding another."
+    except Exception:  # noqa: BLE001
         return ""
-    target = f"{namespace}/{deployment}" if namespace else None
-    hits = [r for r in data.get("running") or [] if isinstance(r, dict) and deployment
-            and (r.get("workload") == target or (not namespace and str(r.get("workload", "")).endswith("/" + deployment)))]
-    if not hits:
-        return ""
-    who = ", ".join(f"@{r.get('by') or 'a teammate'} ({r.get('id')})" for r in hits[:3])
-    return f" Note: {who} already running a fix on this workload; coordinate before adding another."
 
 
-def _namespace_of(segment: str) -> str | None:
+ALL_NAMESPACES = object()
+
+
+def _namespace_of(segment: str):
+    """The namespace a kubectl command names (the last one wins, as in kubectl), ALL_NAMESPACES for -A, or None."""
     tokens = _tokens(segment)
+    found = None
     for i, t in enumerate(tokens):
+        if t in ("-A", "--all-namespaces") or t.startswith("--all-namespaces="):
+            return ALL_NAMESPACES
         if t in ("-n", "--namespace") and i + 1 < len(tokens):
-            return tokens[i + 1]
-        if t.startswith("--namespace="):
-            return t.split("=", 1)[1]
-    return None
+            found = tokens[i + 1]
+        elif t.startswith("--namespace="):
+            found = t.split("=", 1)[1]
+        elif t.startswith("-n=") and len(t) > 3:
+            found = t[3:]
+        elif t.startswith("-n") and len(t) > 2 and not t.startswith("--"):
+            found = t[2:]
+    return found
 
 
 @dataclass
@@ -463,11 +489,16 @@ def decide(event: dict, mode: str = "auto", rules: list[dict] | None = None) -> 
     if hit is None:
         return None
     workload = (hit.proposal or {}).get("workload") or {}
-    namespace = workload.get("namespace") or _namespace_of(hit.segment)
+    named = _namespace_of(hit.segment)
+    namespace = None if named is ALL_NAMESPACES else (named or workload.get("namespace"))
     mode, rule = effective_mode(mode, namespace, rules)
     if mode == "off":
         return None
-    why = f" (your team's rule for {rule['pattern']}: {rule['mode']})" if rule else ""
+    why = ""
+    if rule:
+        why = f" (your team's rule for {rule['pattern']}: {rule['mode']}"
+        why += ")" if namespace else "; this command names no single namespace, so the team's strictest rule " \
+                                     "applies: add -n <namespace>)"
     if hit.kind == "approval":
         return _out("deny", _approval_reason(hit))
     if mode == "ask":

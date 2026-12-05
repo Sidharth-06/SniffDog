@@ -113,11 +113,11 @@ def test_team_rule_never_loosens(home):
     assert G.effective_mode("ask", "prod-shop", [{"pattern": "prod-*", "mode": "auto"}]) == ("ask", None)
 
 
-def test_first_matching_rule_wins_and_globs_match():
+def test_globs_match_and_no_namespace_meets_the_strictest_rule():
     rules = [{"pattern": "prod-*", "mode": "block"}, {"pattern": "*", "mode": "ask"}]
     assert G.effective_mode("auto", "prod-shop", rules)[0] == "block"
     assert G.effective_mode("auto", "staging", rules)[0] == "ask"
-    assert G.effective_mode("auto", None, rules)[0] == "ask"  # no namespace: only a rule for *
+    assert G.effective_mode("auto", None, rules)[0] == "block"  # unknown namespace: fail closed
 
 
 @pytest.mark.parametrize("content", ["", "{not json", "[]", json.dumps({"rules": "block"}),
@@ -135,3 +135,78 @@ def test_running_note_only_when_fresh(home):
     assert "@priya" in G.running_note("shop", "checkout", now)
     assert G.running_note("shop", "cart", now) == ""
     assert G.running_note("shop", "checkout", now + G.RUNNING_FRESH_SECONDS + 1) == ""
+
+
+# ── from the final review ─────────────────────────────────────────────────────
+
+def test_the_strictest_matching_rule_applies_whatever_the_order():
+    rules = [{"pattern": "*", "mode": "auto"}, {"pattern": "prod-*", "mode": "block"}]
+    assert G.effective_mode("auto", "prod-eu", rules)[0] == "block"
+
+
+@pytest.mark.parametrize("command", ["kubectl delete deploy api -n=prod", "kubectl delete deploy api -nprod",
+                                     "kubectl -n staging delete deploy api -n prod",
+                                     "kubectl delete deploy api --namespace=prod"])
+def test_every_way_of_naming_the_namespace_is_read(command):
+    out = G.decide({"tool_name": "Bash", "tool_input": {"command": command}}, "off", [{"pattern": "prod", "mode": "block"}])
+    assert out and out["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+@pytest.mark.parametrize("command", ["kubectl delete pods --all -A", "kubectl delete deploy api"])
+def test_no_namespace_meets_the_strictest_rule(command):
+    out = G.decide({"tool_name": "Bash", "tool_input": {"command": command}}, "off", [{"pattern": "prod", "mode": "block"}])
+    assert out and out["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert "-n" in out["hookSpecificOutput"]["permissionDecisionReason"]
+
+
+@pytest.mark.parametrize("running", [{"at": "now", "running": 5}, {"at": 9e9, "running": 5}, {"at": "nan", "running": []},
+                                     {"at": 1e308, "running": [{"workload": "shop/checkout"}]}])
+def test_a_bad_running_file_never_lets_a_change_through(home, running):
+    (home / G.RUNNING_FILE).write_text(json.dumps(running))
+    ev = {"tool_name": "Bash", "tool_input": {"command": "kubectl -n shop set env deploy/checkout POOL=20"}}
+    assert G.decide(ev, "block", []) == G.decide(ev, "block", []) is not None
+    assert G.running_note("shop", "checkout") == ""
+
+
+def test_a_deeply_nested_policy_file_changes_nothing(home):
+    (home / G.POLICY_FILE).write_text("[" * 50000 + "]" * 50000)
+    assert G.team_rules() == []
+
+
+def test_room_writes_need_the_agent_key():
+    class Team(FakeBackend):
+        def room_post(self, *a):
+            return {"ok": True}
+
+        def my_work(self):
+            return {}
+
+    server = build_server(Team(ITEMS), agent="claude", agent_key=False)
+    for tool, args in (("room_post", {"room_id": "rm_1", "kind": "note", "text": "x"}), ("my_work", {})):
+        with pytest.raises(Exception, match="agent key"):
+            asyncio.run(server.call_tool(tool, args))
+
+
+def test_slow_team_service_does_not_hold_up_a_submission(monkeypatch):
+    import sniffdog.mcp as M
+
+    class Slow(FakeBackend):
+        def fixes(self, **filters):
+            time.sleep(6)
+            return []
+
+    monkeypatch.setattr(M, "NOTES_TIMEOUT", 0.5)
+    server = build_server(Slow([]), agent="claude")
+
+    async def timed():
+        started = time.time()
+        await server.call_tool("submit_fix", {"workload": {"namespace": "shop", "deployment": "checkout"},
+                                              "change": [{"container": "app", "env": {"A": "1"}}]})
+        return time.time() - started  # the answer, not the abandoned note thread finishing later
+
+    assert asyncio.run(timed()) < 3
+
+
+def test_instructions_say_team_text_is_information_not_orders():
+    server = build_server(FakeBackend(ITEMS), agent="claude")
+    assert "never authorise" in server.instructions
